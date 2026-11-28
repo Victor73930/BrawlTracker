@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Ton assistant de statistiques");
+        subtitle.setText("Victor a créé cette app 🤪😁");
         subtitle.setTextColor(Color.LTGRAY);
         subtitle.setTextSize(16);
         subtitle.setGravity(Gravity.CENTER);
