@@ -1,4 +1,5 @@
-name: Construire Brawl Tracker
+
+name: Construire Game Stats
 
 on:
   workflow_dispatch:
@@ -26,8 +27,13 @@ jobs:
       - name: Construire l'APK
         run: gradle assembleDebug
 
+      - name: Renommer l'APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/GameStats.apk
+
       - name: Récupérer l'APK
         uses: actions/upload-artifact@v4
         with:
-          name: BrawlTracker
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: GameStats
+          path: app/build/outputs/apk/debug/GameStats.apk
+          
