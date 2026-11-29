@@ -1,5 +1,5 @@
 
-package com.victor.brawltracker;
+package Victor.Gamestats
 
 import android.app.Activity;
 import android.os.Bundle;
