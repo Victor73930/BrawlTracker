@@ -6,6 +6,8 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -17,9 +19,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
-import android.content.pm.ServiceInfo;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
+
+import java.nio.ByteBuffer;
 
 public class ScreenCaptureService extends Service {
 
@@ -32,9 +35,11 @@ public class ScreenCaptureService extends Service {
     private HandlerThread captureThread;
     private Handler captureHandler;
 
+    private final HealthBarAnalyzer analyzer =
+        new HealthBarAnalyzer();
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-
         if (intent == null) {
             stopSelf();
             return START_NOT_STICKY;
@@ -49,7 +54,7 @@ public class ScreenCaptureService extends Service {
             return START_NOT_STICKY;
         }
 
-        startForegroundNotification();
+        startNotification();
 
         int resultCode = intent.getIntExtra("resultCode", 0);
         Intent data;
@@ -87,14 +92,13 @@ public class ScreenCaptureService extends Service {
         );
 
         startScreenCapture();
-
         return START_NOT_STICKY;
     }
 
-    private void startForegroundNotification() {
+    private void startNotification() {
         String channelId = "gamestats_capture";
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel =
                 new NotificationChannel(
                     channelId,
@@ -102,16 +106,14 @@ public class ScreenCaptureService extends Service {
                     NotificationManager.IMPORTANCE_LOW
                 );
 
-            NotificationManager notificationManager =
-                getSystemService(NotificationManager.class);
-
-            notificationManager.createNotificationChannel(channel);
+            getSystemService(NotificationManager.class)
+                .createNotificationChannel(channel);
         }
 
         Notification notification =
             new Notification.Builder(this, channelId)
                 .setContentTitle("Game Stats")
-                .setContentText("Capture de l'écran active")
+                .setContentText("Analyse de l'écran active")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .build();
 
@@ -129,10 +131,10 @@ public class ScreenCaptureService extends Service {
     private void startScreenCapture() {
         DisplayMetrics metrics = new DisplayMetrics();
 
-        WindowManager windowManager =
+        WindowManager wm =
             (WindowManager) getSystemService(WINDOW_SERVICE);
 
-        windowManager.getDefaultDisplay().getRealMetrics(metrics);
+        wm.getDefaultDisplay().getRealMetrics(metrics);
 
         int width = metrics.widthPixels;
         int height = metrics.heightPixels;
@@ -156,8 +158,37 @@ public class ScreenCaptureService extends Service {
                 image = reader.acquireLatestImage();
 
                 if (image != null) {
-                    // Image capturée.
-                    // L'analyse des statistiques sera ajoutée ensuite.
+                    Image.Plane plane = image.getPlanes()[0];
+
+                    ByteBuffer buffer = plane.getBuffer();
+                    int pixelStride = plane.getPixelStride();
+                    int rowStride = plane.getRowStride();
+
+                    int rowPadding =
+                        rowStride - pixelStride * width;
+
+                    int paddedWidth =
+                        width + rowPadding / pixelStride;
+
+                    Bitmap paddedBitmap = Bitmap.createBitmap(
+                        paddedWidth,
+                        height,
+                        Bitmap.Config.ARGB_8888
+                    );
+
+                    buffer.rewind();
+                    paddedBitmap.copyPixelsFromBuffer(buffer);
+
+                    Bitmap bitmap = Bitmap.createBitmap(
+                        paddedBitmap, 0, 0, width, height
+                    );
+
+                    paddedBitmap.recycle();
+
+                    // Analyse les barres visibles dans l'image.
+                    analyzer.analyze(bitmap);
+
+                    bitmap.recycle();
                 }
             } catch (Exception e) {
                 e.printStackTrace();
@@ -192,9 +223,9 @@ public class ScreenCaptureService extends Service {
         }
 
         if (projection != null) {
-            MediaProjection oldProjection = projection;
+            MediaProjection old = projection;
             projection = null;
-            oldProjection.stop();
+            old.stop();
         }
 
         if (captureThread != null) {
@@ -208,11 +239,10 @@ public class ScreenCaptureService extends Service {
 
     @Override
     public void onDestroy() {
-        if (virtualDisplay != null || imageReader != null
-                || projection != null) {
+        if (projection != null || imageReader != null
+                || virtualDisplay != null) {
             stopCapture();
         }
-
         super.onDestroy();
     }
 
