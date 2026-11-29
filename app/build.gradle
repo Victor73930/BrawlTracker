@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.victor.brawltracker'
+    namespace 'Victor.gamestats'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.victor.brawltracker'
+        applicationId 'Victor.gamestats'
         minSdk 23
         targetSdk 35
         versionCode 1
