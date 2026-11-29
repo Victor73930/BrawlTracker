@@ -2,14 +2,24 @@
 package victor.gamestats;
 
 import android.app.Service;
-import android.content.Intent;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
+import android.content.pm.ServiceInfo;
+import android.util.DisplayMetrics;
+import android.view.WindowManager;
 
 public class ScreenCaptureService extends Service {
 
@@ -17,6 +27,10 @@ public class ScreenCaptureService extends Service {
     public static final String ACTION_STOP = "STOP_CAPTURE";
 
     private MediaProjection projection;
+    private VirtualDisplay virtualDisplay;
+    private ImageReader imageReader;
+    private HandlerThread captureThread;
+    private Handler captureHandler;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -31,35 +45,53 @@ public class ScreenCaptureService extends Service {
             return START_NOT_STICKY;
         }
 
-        if (ACTION_START.equals(intent.getAction())) {
-            startForeground(10, createNotification());
-
-            int resultCode = intent.getIntExtra("resultCode", 0);
-            Intent data = intent.getParcelableExtra("data");
-
-            if (data == null) {
-                stopSelf();
-                return START_NOT_STICKY;
-            }
-
-            MediaProjectionManager manager =
-                (MediaProjectionManager)
-                getSystemService(MEDIA_PROJECTION_SERVICE);
-
-            projection = manager.getMediaProjection(resultCode, data);
-
-            if (projection == null) {
-                stopSelf();
-                return START_NOT_STICKY;
-            }
-
-            // La capture pourra être ajoutée ici.
+        if (!ACTION_START.equals(intent.getAction())) {
+            return START_NOT_STICKY;
         }
+
+        startForegroundNotification();
+
+        int resultCode = intent.getIntExtra("resultCode", 0);
+        Intent data;
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            data = intent.getParcelableExtra("data", Intent.class);
+        } else {
+            data = intent.getParcelableExtra("data");
+        }
+
+        if (data == null) {
+            stopCapture();
+            return START_NOT_STICKY;
+        }
+
+        MediaProjectionManager manager =
+            (MediaProjectionManager)
+            getSystemService(MEDIA_PROJECTION_SERVICE);
+
+        projection = manager.getMediaProjection(resultCode, data);
+
+        if (projection == null) {
+            stopCapture();
+            return START_NOT_STICKY;
+        }
+
+        projection.registerCallback(
+            new MediaProjection.Callback() {
+                @Override
+                public void onStop() {
+                    stopCapture();
+                }
+            },
+            new Handler(getMainLooper())
+        );
+
+        startScreenCapture();
 
         return START_NOT_STICKY;
     }
 
-    private Notification createNotification() {
+    private void startForegroundNotification() {
         String channelId = "gamestats_capture";
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -76,25 +108,111 @@ public class ScreenCaptureService extends Service {
             notificationManager.createNotificationChannel(channel);
         }
 
-        return new Notification.Builder(this, channelId)
-            .setContentTitle("Game Stats")
-            .setContentText("Capture d'écran autorisée")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .build();
+        Notification notification =
+            new Notification.Builder(this, channelId)
+                .setContentTitle("Game Stats")
+                .setContentText("Capture de l'écran active")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .build();
+
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(
+                10,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            );
+        } else {
+            startForeground(10, notification);
+        }
+    }
+
+    private void startScreenCapture() {
+        DisplayMetrics metrics = new DisplayMetrics();
+
+        WindowManager windowManager =
+            (WindowManager) getSystemService(WINDOW_SERVICE);
+
+        windowManager.getDefaultDisplay().getRealMetrics(metrics);
+
+        int width = metrics.widthPixels;
+        int height = metrics.heightPixels;
+        int density = metrics.densityDpi;
+
+        captureThread = new HandlerThread("GameStatsCapture");
+        captureThread.start();
+        captureHandler = new Handler(captureThread.getLooper());
+
+        imageReader = ImageReader.newInstance(
+            width,
+            height,
+            PixelFormat.RGBA_8888,
+            2
+        );
+
+        imageReader.setOnImageAvailableListener(reader -> {
+            Image image = null;
+
+            try {
+                image = reader.acquireLatestImage();
+
+                if (image != null) {
+                    // Image capturée.
+                    // L'analyse des statistiques sera ajoutée ensuite.
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                if (image != null) {
+                    image.close();
+                }
+            }
+        }, captureHandler);
+
+        virtualDisplay = projection.createVirtualDisplay(
+            "GameStatsScreen",
+            width,
+            height,
+            density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader.getSurface(),
+            null,
+            captureHandler
+        );
     }
 
     private void stopCapture() {
-        if (projection != null) {
-            projection.stop();
-            projection = null;
+        if (virtualDisplay != null) {
+            virtualDisplay.release();
+            virtualDisplay = null;
         }
 
+        if (imageReader != null) {
+            imageReader.close();
+            imageReader = null;
+        }
+
+        if (projection != null) {
+            MediaProjection oldProjection = projection;
+            projection = null;
+            oldProjection.stop();
+        }
+
+        if (captureThread != null) {
+            captureThread.quitSafely();
+            captureThread = null;
+        }
+
+        stopForeground(true);
         stopSelf();
     }
 
     @Override
     public void onDestroy() {
-        stopCapture();
+        if (virtualDisplay != null || imageReader != null
+                || projection != null) {
+            stopCapture();
+        }
+
         super.onDestroy();
     }
 
@@ -102,4 +220,4 @@ public class ScreenCaptureService extends Service {
     public IBinder onBind(Intent intent) {
         return null;
     }
-              }
+}
