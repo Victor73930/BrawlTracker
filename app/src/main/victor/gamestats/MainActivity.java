@@ -2,12 +2,11 @@
 package victor.gamestats;
 
 import android.app.Activity;
-import android.app.PictureInPictureParams;
 import android.content.Intent;
-import android.net.Uri;
+import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
-import android.provider.Settings;
-import android.util.Rational;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -16,22 +15,27 @@ import android.graphics.Color;
 
 public class MainActivity extends Activity {
 
-    private LinearLayout layout;
+    private static final int CAPTURE_REQUEST = 100;
+    private MediaProjectionManager projectionManager;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        projectionManager = (MediaProjectionManager)
+            getSystemService(MEDIA_PROJECTION_SERVICE);
+
         showLoading();
 
-        layout.postDelayed(this::showMenu, 2500);
+        new Handler(Looper.getMainLooper())
+            .postDelayed(this::showMenu, 2500);
     }
 
     private void showLoading() {
         LinearLayout loading = new LinearLayout(this);
         loading.setOrientation(1);
         loading.setGravity(Gravity.CENTER);
-        loading.setBackgroundColor(Color.rgb(20,20,30));
+        loading.setBackgroundColor(Color.rgb(20, 20, 30));
 
         TextView title = new TextView(this);
         title.setText("GAME STATS");
@@ -50,22 +54,16 @@ public class MainActivity extends Activity {
     }
 
     private void showMenu() {
-        layout = new LinearLayout(this);
+        LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(1);
         layout.setGravity(Gravity.CENTER);
-        layout.setPadding(25,25,25,25);
-        layout.setBackgroundColor(Color.rgb(20,20,30));
+        layout.setPadding(25, 25, 25, 25);
+        layout.setBackgroundColor(Color.rgb(20, 20, 30));
 
         TextView title = new TextView(this);
         title.setText("GAME STATS");
         title.setTextColor(Color.WHITE);
         title.setTextSize(30);
-        title.setGravity(Gravity.CENTER);
-
-        TextView description = new TextView(this);
-        description.setText("Choisis ton mode d'affichage");
-        description.setTextColor(Color.LTGRAY);
-        description.setTextSize(17);
 
         Button overlay = new Button(this);
         overlay.setText("OVERLAY");
@@ -73,38 +71,54 @@ public class MainActivity extends Activity {
         Button pip = new Button(this);
         pip.setText("PICTURE-IN-PICTURE");
 
+        Button detect = new Button(this);
+        detect.setText("ACTIVER LA CAPTURE");
+
         layout.addView(title);
-        layout.addView(description);
         layout.addView(overlay);
         layout.addView(pip);
+        layout.addView(detect);
 
-        overlay.setOnClickListener(v -> startOverlay());
+        overlay.setOnClickListener(v -> {
+            Intent intent = new Intent(this, OverlayService.class);
+            startService(intent);
+        });
 
-        pip.setOnClickListener(v -> startPip());
+        pip.setOnClickListener(v -> {
+            enterPictureInPictureMode();
+        });
+
+        detect.setOnClickListener(v -> {
+            Intent captureIntent =
+                projectionManager.createScreenCaptureIntent();
+
+            startActivityForResult(captureIntent, CAPTURE_REQUEST);
+        });
 
         setContentView(layout);
     }
 
-    private void startOverlay() {
-        if (!Settings.canDrawOverlays(this)) {
-            Intent intent = new Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:" + getPackageName())
-            );
-            startActivity(intent);
-            return;
+    @Override
+    protected void onActivityResult(
+        int requestCode, int resultCode, Intent data) {
+
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == CAPTURE_REQUEST && resultCode == RESULT_OK
+                && data != null) {
+
+            Intent service = new Intent(
+                this, ScreenCaptureService.class);
+
+            service.setAction(ScreenCaptureService.ACTION_START);
+            service.putExtra("resultCode", resultCode);
+            service.putExtra("data", data);
+
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(service);
+            } else {
+                startService(service);
+            }
         }
-
-        startService(new Intent(this, OverlayService.class));
-        finish();
-    }
-
-    private void startPip() {
-        PictureInPictureParams params =
-            new PictureInPictureParams.Builder()
-                .setAspectRatio(new Rational(9, 16))
-                .build();
-
-        enterPictureInPictureMode(params);
     }
 }
