@@ -1,34 +1,60 @@
 
-package Victor.Gamestats
+package victor.gamestats;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.graphics.Color;
+import android.provider.Settings;
+import android.util.Rational;
 import android.view.Gravity;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.ProgressBar;
+import android.graphics.Color;
 
 public class MainActivity extends Activity {
 
-    private final int BACKGROUND = Color.rgb(20, 20, 30);
+    private LinearLayout layout;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        showLoadingScreen();
 
-        new Handler().postDelayed(() -> {
-            showMainScreen();
-        }, 2500);
+        showLoading();
+
+        layout.postDelayed(this::showMenu, 2500);
     }
 
-    private void showLoadingScreen() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
+    private void showLoading() {
+        LinearLayout loading = new LinearLayout(this);
+        loading.setOrientation(1);
+        loading.setGravity(Gravity.CENTER);
+        loading.setBackgroundColor(Color.rgb(20,20,30));
+
+        TextView title = new TextView(this);
+        title.setText("GAME STATS");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(30);
+
+        TextView creator = new TextView(this);
+        creator.setText("Créé par Victor 🌸🌷😁");
+        creator.setTextColor(Color.WHITE);
+        creator.setTextSize(17);
+
+        loading.addView(title);
+        loading.addView(creator);
+
+        setContentView(loading);
+    }
+
+    private void showMenu() {
+        layout = new LinearLayout(this);
+        layout.setOrientation(1);
         layout.setGravity(Gravity.CENTER);
-        layout.setBackgroundColor(BACKGROUND);
+        layout.setPadding(25,25,25,25);
+        layout.setBackgroundColor(Color.rgb(20,20,30));
 
         TextView title = new TextView(this);
         title.setText("GAME STATS");
@@ -36,47 +62,49 @@ public class MainActivity extends Activity {
         title.setTextSize(30);
         title.setGravity(Gravity.CENTER);
 
-        TextView creator = new TextView(this);
-        creator.setText("Créé par Victor 🌸🌷😁");
-        creator.setTextColor(Color.rgb(255, 170, 210));
-        creator.setTextSize(17);
-        creator.setGravity(Gravity.CENTER);
+        TextView description = new TextView(this);
+        description.setText("Choisis ton mode d'affichage");
+        description.setTextColor(Color.LTGRAY);
+        description.setTextSize(17);
 
-        ProgressBar progress = new ProgressBar(this);
-        progress.setIndeterminate(true);
+        Button overlay = new Button(this);
+        overlay.setText("OVERLAY");
 
-        LinearLayout.LayoutParams params =
-            new LinearLayout.LayoutParams(100, 100);
-        params.topMargin = 35;
+        Button pip = new Button(this);
+        pip.setText("PICTURE-IN-PICTURE");
 
         layout.addView(title);
-        layout.addView(creator);
-        layout.addView(progress, params);
+        layout.addView(description);
+        layout.addView(overlay);
+        layout.addView(pip);
+
+        overlay.setOnClickListener(v -> startOverlay());
+
+        pip.setOnClickListener(v -> startPip());
 
         setContentView(layout);
     }
 
-    private void showMainScreen() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setGravity(Gravity.CENTER);
-        layout.setBackgroundColor(BACKGROUND);
+    private void startOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getPackageName())
+            );
+            startActivity(intent);
+            return;
+        }
 
-        TextView title = new TextView(this);
-        title.setText("GAME STATS");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(28);
-        title.setGravity(Gravity.CENTER);
+        startService(new Intent(this, OverlayService.class));
+        finish();
+    }
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("Créé par Victor 🤪😁😆");
-        subtitle.setTextColor(Color.LTGRAY);
-        subtitle.setTextSize(16);
-        subtitle.setGravity(Gravity.CENTER);
+    private void startPip() {
+        PictureInPictureParams params =
+            new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(9, 16))
+                .build();
 
-        layout.addView(title);
-        layout.addView(subtitle);
-
-        setContentView(layout);
+        enterPictureInPictureMode(params);
     }
 }
